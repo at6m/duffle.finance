@@ -1,0 +1,227 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String?
+  name          String?
+  role          Role      @default(TRADER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  twoFactorEnabled Boolean @default(false)
+  kycRecord     KycRecord?
+
+  challengeAccounts ChallengeAccount[]
+  payoutRequests    PayoutRequest[]
+  notifications     Notification[]
+  referrals         Referral[] @relation("Referrer")
+  referredBy        Referral?  @relation("Referred")
+  adminAuditLogs    AdminAuditLog[]
+}
+
+enum Role {
+  TRADER
+  SUPPORT
+  RISK_ANALYST
+  FINANCE
+  SUPER_ADMIN
+}
+
+model KycRecord {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  status    String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  document  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Plan {
+  id                  String   @id @default(uuid())
+  name                String
+  price               Float
+  initialBalance      Float
+  profitTargetPhase1  Float?
+  profitTargetPhase2  Float?
+  maxOverallDrawdown  Float
+  drawdownMode        String   @default("STATIC") // STATIC, TRAILING
+  maxDailyLoss        Float
+  minTradingDays      Int
+  maxTradingDays      Int?
+  consistencyRulePct  Float?
+  allowWeekendHolding Boolean  @default(false)
+  blockNewsTrading    Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  accounts ChallengeAccount[]
+}
+
+model ChallengeAccount {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  planId       String
+  plan         Plan     @relation(fields: [planId], references: [id])
+  status       String   @default("PHASE_1") // PHASE_1, PHASE_2, FUNDED, FAILED, PASSED, PAYOUT_ELIGIBLE, BREACHED
+  balance      Float
+  equity       Float
+  highWaterMark Float
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  startedAt    DateTime?
+  daysTraded   Int      @default(0)
+
+  orders       Order[]
+  positions    Position[]
+  trades       Trade[]
+  riskEvents   RiskEvent[]
+  equitySnaps  EquitySnapshot[]
+  certificates Certificate[]
+}
+
+model Instrument {
+  id          String   @id @default(uuid())
+  symbol      String   @unique
+  assetClass  String   // CRYPTO, EQUITIES, COMMODITIES, INDICES, FOREX
+  maxLeverage Float
+  isActive    Boolean  @default(true)
+  minTickSize Float?
+  minLotSize  Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Order {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  symbol      String
+  side        String   // BUY, SELL
+  type        String   // MARKET, LIMIT, STOP_MARKET, STOP_LIMIT
+  quantity    Float
+  price       Float?
+  stopPrice   Float?
+  status      String   // PENDING, FILLED, CANCELED, REJECTED
+  leverage    Float
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Position {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  symbol      String
+  side        String   // LONG, SHORT
+  quantity    Float
+  entryPrice  Float
+  markPrice   Float
+  leverage    Float
+  takeProfit  Float?
+  stopLoss    Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Trade {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  symbol      String
+  side        String   // LONG, SHORT
+  quantity    Float
+  entryPrice  Float
+  exitPrice   Float
+  realizedPnL Float
+  createdAt   DateTime @default(now())
+}
+
+model RiskEvent {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  type        String   // DAILY_LOSS_BREACH, MAX_DRAWDOWN_BREACH, INACTIVITY
+  snapshot    Json
+  createdAt   DateTime @default(now())
+}
+
+model EquitySnapshot {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  equity      Float
+  balance     Float
+  timestamp   DateTime @default(now())
+}
+
+model PayoutRequest {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  amount      Float
+  status      String   @default("PENDING") // PENDING, APPROVED, REJECTED, PAID
+  method      String
+  details     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  ledger      PayoutLedger?
+}
+
+model PayoutLedger {
+  id              String   @id @default(uuid())
+  payoutRequestId String   @unique
+  payoutRequest   PayoutRequest @relation(fields: [payoutRequestId], references: [id])
+  amountPaid      Float
+  paidAt          DateTime @default(now())
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid())
+  adminId     String
+  admin       User     @relation(fields: [adminId], references: [id])
+  action      String
+  details     Json
+  createdAt   DateTime @default(now())
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  title       String
+  message     String
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model Referral {
+  id          String   @id @default(uuid())
+  referrerId  String
+  referrer    User     @relation("Referrer", fields: [referrerId], references: [id])
+  referredId  String   @unique
+  referred    User     @relation("Referred", fields: [referredId], references: [id])
+  rewardStatus String  @default("PENDING")
+  createdAt   DateTime @default(now())
+}
+
+model Certificate {
+  id          String   @id @default(uuid())
+  accountId   String
+  account     ChallengeAccount @relation(fields: [accountId], references: [id])
+  type        String   // PHASE_1_PASSED, FUNDED
+  url         String
+  createdAt   DateTime @default(now())
+}
